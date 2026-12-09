@@ -109,6 +109,8 @@ class SolverSettings:
         self.__settings["hpipm"]["tol_stat"] = eps_abs
         self.__settings["jaxopt_osqp"]["tol"] = eps_abs
         self.__settings["kvxopt"]["feastol"] = eps_abs
+        self.__settings["nppro"]["tol_dual"] = eps_abs
+        self.__settings["nppro"]["tol_primal"] = eps_abs
         self.__settings["osqp"]["eps_abs"] = eps_abs
         self.__settings["piqp"]["eps_abs"] = eps_abs
         self.__settings["piqp"]["eps_duality_gap_abs"] = eps_abs
@@ -131,6 +133,7 @@ class SolverSettings:
             eps_rel: Relative primal, dual and duality-gap tolerance.
         """
         self.__settings["clarabel"]["tol_gap_rel"] = eps_rel
+        self.__settings["nppro"]["tol_rel"] = eps_rel
         self.__settings["osqp"]["eps_rel"] = eps_rel
         self.__settings["piqp"]["eps_duality_gap_rel"] = eps_rel
         self.__settings["piqp"]["eps_rel"] = eps_rel
@@ -148,6 +151,7 @@ class SolverSettings:
         """
         self.__settings["gurobi"]["TimeLimit"] = time_limit
         self.__settings["highs"]["time_limit"] = time_limit
+        self.__settings["nppro"]["time_limit"] = time_limit
         self.__settings["osqp"]["time_limit"] = time_limit
         self.__settings["qpalm"]["time_limit"] = time_limit
         self.__settings["qpoases"]["time_limit"] = time_limit

@@ -8,6 +8,7 @@ All notable changes to this project will be documented in this file.
 
 - CI: Check that problems are well-formed in all test-set submodules
 - CLI: `check` command to check that test-set problems are well-formed
+- NPPro: absolute and relative tolerances and time limit for the open-source Python NPPro solver
 - Pixi task `check-test-sets` checking all test sets in `test_sets/`
 - Pixi task `qpbenchmark` running the CLI in the `solvers` environment
 - Support Python 3.13
@@ -25,6 +26,7 @@ All notable changes to this project will be documented in this file.
 - Development: switch from tox to pixi tasks (`test`, `coverage`, `lint`, `format`)
 - Development: replace `environment.yaml` with a `solvers` pixi environment
 - Format code with ruff instead of black, and drop pylint from linters
+- NPPro: the solver is now the open-source (MIT) Python package
 
 ### Removed
 
