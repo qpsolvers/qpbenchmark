@@ -4,9 +4,10 @@
 
 import datetime
 import io
+import math
 from importlib import metadata
 from pathlib import Path
-from typing import Dict
+from typing import Any, Dict
 
 import pandas
 
@@ -40,9 +41,13 @@ class Report:
 
     __correct_rate_df: pandas.DataFrame
     __dual_df: pandas.DataFrame
+    __dual_percentiles_df: pandas.DataFrame
     __gap_df: pandas.DataFrame
+    __gap_percentiles_df: pandas.DataFrame
     __primal_df: pandas.DataFrame
+    __primal_percentiles_df: pandas.DataFrame
     __runtime_df: pandas.DataFrame
+    __runtime_percentiles_df: pandas.DataFrame
     __success_rate_df: pandas.DataFrame
     author: str
     results: Results
@@ -58,9 +63,13 @@ class Report:
         """
         self.__correct_rate_df = pandas.DataFrame()
         self.__dual_df = pandas.DataFrame()
+        self.__dual_percentiles_df = pandas.DataFrame()
         self.__gap_df = pandas.DataFrame()
+        self.__gap_percentiles_df = pandas.DataFrame()
         self.__primal_df = pandas.DataFrame()
+        self.__primal_percentiles_df = pandas.DataFrame()
         self.__runtime_df = pandas.DataFrame()
+        self.__runtime_percentiles_df = pandas.DataFrame()
         self.__success_rate_df = pandas.DataFrame()
         self.author = author
         self.results = results
@@ -203,9 +212,18 @@ class Report:
             shift=10.0,
             not_found_values=runtime_tolerances,
         )
+        self.__runtime_percentiles_df = self.results.build_percentiles_df(
+            metric="runtime",
+            not_found_values=runtime_tolerances,
+        )
         self.__primal_df = self.results.build_shgeom_df(
             metric="primal_residual",
             shift=10.0,
+            not_found_values=primal_tolerances,
+            floors=primal_tolerances,
+        )
+        self.__primal_percentiles_df = self.results.build_percentiles_df(
+            metric="primal_residual",
             not_found_values=primal_tolerances,
             floors=primal_tolerances,
         )
@@ -215,12 +233,63 @@ class Report:
             not_found_values=dual_tolerances,
             floors=dual_tolerances,
         )
+        self.__dual_percentiles_df = self.results.build_percentiles_df(
+            metric="dual_residual",
+            not_found_values=dual_tolerances,
+            floors=dual_tolerances,
+        )
         self.__gap_df = self.results.build_shgeom_df(
             metric="duality_gap",
             shift=10.0,
             not_found_values=gap_tolerances,
             floors=gap_tolerances,
         )
+        self.__gap_percentiles_df = self.results.build_percentiles_df(
+            metric="duality_gap",
+            not_found_values=gap_tolerances,
+            floors=gap_tolerances,
+        )
+
+    @staticmethod
+    def __format_percentile_range(value: Any) -> str:
+        """Format a ``(low, high)`` percentile pair for Markdown display.
+
+        Args:
+            value: Pair of ``(low, high)`` percentile values, or NaN.
+
+        Returns:
+            Formatted range string ``[low, high]``, or ``-`` if unavailable.
+        """
+        if not isinstance(value, tuple) or len(value) != 2:
+            return "-"
+        low, high = value
+        if math.isnan(low) or math.isnan(high):
+            return "-"
+        low_str = "inf" if math.isinf(low) else f"{low:.1f}"
+        high_str = "inf" if math.isinf(high) else f"{high:.1f}"
+        return f"[{low_str}, {high_str}]"
+
+    @classmethod
+    def __format_percentiles_table(cls, df: pandas.DataFrame) -> str:
+        """Format a dataframe of percentile pairs as a Markdown table.
+
+        Args:
+            df: Dataframe whose cells hold ``(low, high)`` percentile tuples.
+
+        Returns:
+            Markdown table string.
+        """
+        formatted_df = pandas.DataFrame(
+            {
+                col: [
+                    cls.__format_percentile_range(df.at[idx, col])
+                    for idx in df.index
+                ]
+                for col in df.columns
+            },
+            index=df.index,
+        )
+        return formatted_df.to_markdown(index=True)
 
     def write(self, path: str) -> None:
         """Write report to a given path.
@@ -461,6 +530,22 @@ class Report:
         )
 
         fh.write(f"{comp_times_table_desc}\n\n")
+        fh.write(
+            "5th to 95th percentile range of per-problem computation time "
+            "ratios (1.0 is the best):\n\n"
+        )
+        fh.write(
+            f"{self.__format_percentiles_table(self.__runtime_percentiles_df)}"
+            "\n\n"
+        )
+        fh.write(
+            "For each problem and settings, a solver's computation time is "
+            "divided by the best solver's computation time on that problem. "
+            "Each entry `[low, high]` reports the 5th and 95th percentiles "
+            "of these per-problem ratios across the test set, indicating how "
+            "consistently each solver performs relative to the best solver."
+            "\n\n"
+        )
         fh.write("### Optimality conditions\n\n")
         fh.write("#### Primal residual\n\n")
 
@@ -492,6 +577,19 @@ class Report:
         )
 
         fh.write(f"{primal_residual_table_desc}\n\n")
+        fh.write(
+            "5th to 95th percentile range of per-problem primal residual "
+            "ratios (1.0 is the best):\n\n"
+        )
+        fh.write(
+            f"{self.__format_percentiles_table(self.__primal_percentiles_df)}"
+            "\n\n"
+        )
+        fh.write(
+            "Each entry `[low, high]` reports the 5th and 95th percentiles "
+            "of per-problem primal residual ratios relative to the best "
+            "solver on each problem (floored at the primal tolerance).\n\n"
+        )
         fh.write("#### Dual residual\n\n")
 
         dual_residual_shm_desc = (
@@ -521,6 +619,19 @@ class Report:
         )
 
         fh.write(f"{dual_residual_table_desc}\n\n")
+        fh.write(
+            "5th to 95th percentile range of per-problem dual residual "
+            "ratios (1.0 is the best):\n\n"
+        )
+        fh.write(
+            f"{self.__format_percentiles_table(self.__dual_percentiles_df)}"
+            "\n\n"
+        )
+        fh.write(
+            "Each entry `[low, high]` reports the 5th and 95th percentiles "
+            "of per-problem dual residual ratios relative to the best "
+            "solver on each problem (floored at the dual tolerance).\n\n"
+        )
         fh.write("#### Duality gap\n\n")
 
         duality_gap_shm_desc = (
@@ -552,3 +663,15 @@ class Report:
         )
 
         fh.write(f"{duality_gap_table_desc}\n\n")
+        fh.write(
+            "5th to 95th percentile range of per-problem duality gap "
+            "ratios (1.0 is the best):\n\n"
+        )
+        fh.write(
+            f"{self.__format_percentiles_table(self.__gap_percentiles_df)}\n\n"
+        )
+        fh.write(
+            "Each entry `[low, high]` reports the 5th and 95th percentiles "
+            "of per-problem duality gap ratios relative to the best "
+            "solver on each problem (floored at the gap tolerance).\n\n"
+        )

@@ -80,6 +80,8 @@ Each metric (computation time, primal and dual residuals, duality gap) produces 
 
 Intuitively, a solver with a shifted-geometric-mean runtime of $Y$ is $Y$ times slower than the best solver over the test set. Similarly, a solver with a shifted-geometric-mean primal residual $R$ is $R$ times less accurate on equality and inequality constraints than the best solver over the test set.
 
+Because any mean can hide large variance across problems, reports also accompany each shifted geometric mean with the 5th to 95th percentile range of per-problem ratios relative to the best solver on each problem.
+
 ## Results
 
 The outcome from running a test set is a standardized report comparing [solvers](#solvers) against the different [metrics](#metrics). Here are the results for the various ``qpbenchmark`` test sets:
@@ -151,7 +153,7 @@ If you use `qpbenchmark` in your work, please cite its contributors as follows:
 ```bibtex
 @software{qpbenchmark,
   title = {{qpbenchmark: Benchmark for quadratic programming solvers available in Python}},
-  author = {Caron, Stéphane and Zaki, Akram and Otta, Pavel and Arnström, Daniel and Carpentier, Justin and Yang, Fengyu and Leziart, Pierre-Alexandre and Sousa Pinto, João and Hoarau, Antoine},
+  author = {Caron, Stéphane and Zaki, Akram and Otta, Pavel and Arnström, Daniel and Carpentier, Justin and Yang, Fengyu and Leziart, Pierre-Alexandre and Sousa Pinto, João and Hoarau, Antoine and Chen, Junhao},
   url = {https://github.com/qpsolvers/qpbenchmark},
   license = {Apache-2.0},
   version = {2.7.1},

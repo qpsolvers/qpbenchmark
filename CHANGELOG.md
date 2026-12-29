@@ -10,6 +10,8 @@ All notable changes to this project will be documented in this file.
 - CLI: `check` command to check that test-set problems are well-formed
 - Pixi task `check-test-sets` checking all test sets in `test_sets/`
 - Pixi task `qpbenchmark` running the CLI in the `solvers` environment
+- Report: 5th to 95th percentile range of per-problem metric ratios alongside shifted geometric means
+- Results: `get_percentiles_for_metric_and_settings` and `build_percentiles_df` methods
 - Support Python 3.13
 - Support Python 3.14
 - Support Python 3.15
