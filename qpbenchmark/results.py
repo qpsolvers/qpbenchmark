@@ -2,6 +2,7 @@
 
 """Test case results."""
 
+import math
 from pathlib import Path
 from typing import Dict, Optional, Tuple, Union
 
@@ -405,6 +406,197 @@ class Results:
                         floor=(
                             floors[settings] if floors is not None else None
                         ),
+                    )
+                    for settings in all_settings
+                }
+            )
+            .reindex(columns=sorted(all_settings))
+            .sort_index()
+        )
+
+    def _get_effective_metric_df(
+        self,
+        metric: str,
+        settings: str,
+        not_found_value: float,
+        floor: Optional[float] = None,
+    ) -> pandas.DataFrame:
+        """Build a dataframe of effective metric values for one settings.
+
+        Unsolved instances are assigned ``not_found_value``, and values are
+        optionally clipped from below at ``floor``.
+
+        Args:
+            metric: Name of the metric column.
+            settings: Name of the settings column to filter on.
+            not_found_value: Value to apply when a solver has not found a
+                solution.
+            floor: If set, clip metric values from below to this value.
+
+        Returns:
+            Dataframe with columns ``problem``, ``solver`` and ``value``.
+        """
+        settings_df = self.df[self.df["settings"] == settings]
+        values = np.where(
+            settings_df["found"].to_numpy(dtype=bool),
+            settings_df[metric].to_numpy(dtype=float),
+            float(not_found_value),
+        )
+        if floor is not None:
+            values = np.maximum(values, floor)
+        return pandas.DataFrame(
+            {
+                "problem": settings_df["problem"].to_numpy(),
+                "solver": settings_df["solver"].to_numpy(),
+                "value": values,
+            }
+        )
+
+    def get_percentiles_for_metric_and_settings(
+        self,
+        metric: str,
+        settings: str,
+        not_found_value: float,
+        floor: Optional[float] = None,
+        percentiles: Tuple[float, float] = (5.0, 95.0),
+    ) -> Dict[str, Tuple[float, float]]:
+        """Get low/high percentiles of per-problem ratios for a metric.
+
+        For each problem in the test set under ``settings``, every solver's
+        effective metric value is divided by the best (minimum) solver's
+        effective metric value on that problem. Returning the requested
+        percentiles of those per-problem ratios quantifies how consistently
+        each solver performs relative to the best solver.
+
+        Args:
+            metric: Name of the metric column to evaluate.
+            settings: Name of the settings column to filter on.
+            not_found_value: Value to apply when a solver has not found a
+                solution.
+            floor: If set, clip metric values from below to this value before
+                computing ratios.
+            percentiles: Pair ``(low, high)`` of percentiles in ``[0, 100]``
+                with ``low <= high`` (defaults to 5th and 95th percentiles).
+
+        Returns:
+            Dictionary mapping each solver name to a ``(low, high)`` tuple of
+            ratio percentiles.
+
+        Raises:
+            BenchmarkError: If ``percentiles`` are out of bounds or negative
+                metric values are detected.
+        """
+        low_q, high_q = percentiles
+        if not (0.0 <= low_q <= high_q <= 100.0):
+            raise BenchmarkError(
+                f"Invalid percentiles {percentiles=}: "
+                "expected 0.0 <= low <= high <= 100.0"
+            )
+        eff_df = self._get_effective_metric_df(
+            metric,
+            settings,
+            not_found_value=not_found_value,
+            floor=floor,
+        )
+        vals = eff_df["value"].to_numpy(dtype=float)
+        if (vals < 0.0).any():
+            raise BenchmarkError(
+                f"Cannot compute percentiles for {settings=}, "
+                f"negative values detected: {vals[vals < 0.0]}"
+            )
+        if not eff_df.empty:
+            best_by_problem = eff_df.groupby("problem")["value"].transform(
+                "min"
+            )
+            bests = best_by_problem.to_numpy(dtype=float)
+            ratios = np.empty_like(vals)
+            zero_best = bests == 0.0
+            ratios[~zero_best] = vals[~zero_best] / bests[~zero_best]
+            ratios[zero_best] = np.where(
+                np.isnan(vals[zero_best]),
+                np.nan,
+                np.where(vals[zero_best] == 0.0, 1.0, np.inf),
+            )
+            eff_df["ratio"] = ratios
+        else:
+            eff_df["ratio"] = np.array([], dtype=float)
+
+        solvers = set(self.df["solver"].to_list())
+        result: Dict[str, Tuple[float, float]] = {}
+        for solver in solvers:
+            solver_ratios = eff_df.loc[
+                eff_df["solver"] == solver, "ratio"
+            ].to_numpy(dtype=float)
+            if len(solver_ratios) == 0 or np.isnan(solver_ratios).any():
+                result[solver] = (float("nan"), float("nan"))
+            else:
+                sorted_ratios = np.sort(solver_ratios)
+                result[solver] = (
+                    self._linear_percentile(sorted_ratios, low_q),
+                    self._linear_percentile(sorted_ratios, high_q),
+                )
+        return result
+
+    @staticmethod
+    def _linear_percentile(sorted_values: np.ndarray, q: float) -> float:
+        """Compute a linear-interpolated percentile handling infinities safely.
+
+        Matches ``numpy.percentile(..., method="linear")`` on finite inputs
+        while avoiding ``inf - inf`` NaN artifacts when ``+inf`` is present.
+
+        Args:
+            sorted_values: Non-empty, NaN-free sorted 1D array of floats.
+            q: Percentile in ``[0.0, 100.0]``.
+
+        Returns:
+            Interpolated percentile value.
+        """
+        pos = (q / 100.0) * (len(sorted_values) - 1)
+        lo = int(math.floor(pos))
+        hi = int(math.ceil(pos))
+        lo_val = float(sorted_values[lo])
+        hi_val = float(sorted_values[hi])
+        if lo == hi or lo_val == hi_val:
+            return lo_val
+        if math.isinf(hi_val):
+            return hi_val
+        frac = pos - lo
+        return lo_val + frac * (hi_val - lo_val)
+
+    def build_percentiles_df(
+        self,
+        metric: str,
+        not_found_values: Dict[str, float],
+        floors: Optional[Dict[str, float]] = None,
+        percentiles: Tuple[float, float] = (5.0, 95.0),
+    ) -> pandas.DataFrame:
+        """Compute low/high ratio percentiles for a given metric.
+
+        Args:
+            metric: Name of the metric column to evaluate.
+            not_found_values: Values to apply when a solver has not found a
+                solution (one per settings).
+            floors: Per-settings lower bounds applied to metric values before
+                computing per-problem ratios.
+            percentiles: Pair ``(low, high)`` of percentiles in ``[0, 100]``
+                with ``low <= high`` (defaults to 5th and 95th percentiles).
+
+        Returns:
+            Dataframe indexed by solver with settings as columns, where each
+            cell stores a ``(low, high)`` tuple of ratio percentiles.
+        """
+        all_settings = set(self.df["settings"].to_list())
+        return (
+            pandas.DataFrame(
+                {
+                    settings: self.get_percentiles_for_metric_and_settings(
+                        metric,
+                        settings,
+                        not_found_value=not_found_values[settings],
+                        floor=(
+                            floors[settings] if floors is not None else None
+                        ),
+                        percentiles=percentiles,
                     )
                     for settings in all_settings
                 }
